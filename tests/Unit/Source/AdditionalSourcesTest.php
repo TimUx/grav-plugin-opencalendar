@@ -116,6 +116,28 @@ final class AdditionalSourcesTest extends TestCase
         self::assertSame('Upload', $events[0]->title);
     }
 
+    public function testLocalSourceFallsBackToLaterBaseWhenFileIsAbsent(): void
+    {
+        mkdir($this->tmpDir . '/first/data', 0777, true);
+        mkdir($this->tmpDir . '/second/data', 0777, true);
+        file_put_contents($this->tmpDir . '/second/data/events.json', '[]');
+
+        $source = new LocalSource(
+            $this->unusedHttp(),
+            [$this->tmpDir . '/first', $this->tmpDir . '/second'],
+            new IcsParser('UTC', false),
+            new JsonParser('UTC'),
+        );
+
+        self::assertSame(
+            '[]',
+            $source->fetch($this->config('later', SourceType::Local, 'data/events.json'))->body
+        );
+
+        $this->expectExceptionMessage('Local calendar file not readable: ');
+        $source->fetch($this->config('nowhere', SourceType::Local, 'data/missing.json'));
+    }
+
     public function testLocalSourceRejectsPluginTreeAbsolutePath(): void
     {
         $plugin = $this->tmpDir . '/plugin';

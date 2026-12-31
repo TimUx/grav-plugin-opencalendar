@@ -23,49 +23,51 @@ final class PluginSourcesWriter
      */
     public function upsertByName(array $sourceRow): array
     {
-        $name = trim((string) ($sourceRow['name'] ?? ''));
-        if ($name === '') {
-            throw new \InvalidArgumentException('Source name must not be empty.');
-        }
-
-        $key = SourceConfig::slugify($name);
         $config = $this->readConfig();
-        $sources = ConfigNormalizer::toArray($config['sources'] ?? []);
-        $normalized = [];
-        foreach ($sources as $row) {
-            if (is_array($row)) {
-                $normalized[] = $row;
-            }
-        }
+        $result = self::mergeByName(ConfigNormalizer::toArray($config['sources'] ?? []), $sourceRow);
 
-        $created = true;
-        $replaced = false;
-        foreach ($normalized as $index => $row) {
-            $existingName = trim((string) ($row['name'] ?? ''));
-            $existingKey = SourceConfig::slugify($existingName !== '' ? $existingName : 'source');
-            if ($existingKey === $key || strcasecmp($existingName, $name) === 0) {
-                $normalized[$index] = array_merge($row, $sourceRow, ['name' => $name]);
-                $created = false;
-                $replaced = true;
-                break;
-            }
-        }
-
-        if (!$replaced) {
-            $normalized[] = $sourceRow;
-        }
-
-        $config['sources'] = $normalized;
+        $config['sources'] = $result['sources'];
         if (!array_key_exists('enabled', $config)) {
             $config['enabled'] = true;
         }
 
         $this->writeConfig($config);
 
+        return $result;
+    }
+
+    /**
+     * Replaces the row with the same name or appends a new one.
+     *
+     * Names are compared, not slugs: distinct names may share a slug ("A B" / "A-B").
+     *
+     * @param array<int|string, mixed> $sources
+     * @param array<string, mixed> $sourceRow
+     * @return array{key: string, created: bool, sources: list<array<string, mixed>>}
+     */
+    public static function mergeByName(array $sources, array $sourceRow): array
+    {
+        $name = trim((string) ($sourceRow['name'] ?? ''));
+        if ($name === '') {
+            throw new \InvalidArgumentException('Source name must not be empty.');
+        }
+
+        $rows = array_values(array_filter($sources, 'is_array'));
+        $target = count($rows);
+        foreach ($rows as $index => $row) {
+            if (mb_strtolower(trim((string) ($row['name'] ?? ''))) === mb_strtolower($name)) {
+                $target = $index;
+                break;
+            }
+        }
+
+        $created = !isset($rows[$target]);
+        $rows[$target] = array_merge($rows[$target] ?? [], $sourceRow, ['name' => $name]);
+
         return [
-            'key' => $key,
+            'key' => SourceConfig::assignKeys($rows)[$target],
             'created' => $created,
-            'sources' => $normalized,
+            'sources' => $rows,
         ];
     }
 

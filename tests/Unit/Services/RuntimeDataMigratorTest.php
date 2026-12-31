@@ -116,6 +116,79 @@ final class RuntimeDataMigratorTest extends TestCase
         self::assertFileDoesNotExist($plugin . '/data/opencalendar.db');
     }
 
+    public function testKeepsCustomUserDataStoragePath(): void
+    {
+        $custom = 'user-data://custom/calendar.db';
+        $migrator = new RuntimeDataMigrator($this->root . '/plugin', $this->root . '/user-data');
+        $result = $migrator->migrate(['storage' => ['path' => $custom]]);
+
+        self::assertFalse($result['storage_rewritten']);
+        self::assertSame($custom, $result['config']['storage']['path']);
+        self::assertFalse($migrator->isPathInsidePlugin($custom));
+    }
+
+    public function testBacksUpWholeSqliteFamilyWhenUserDatabaseExists(): void
+    {
+        $data = $this->root . '/plugin/data';
+        $target = $this->root . '/user-data/opencalendar';
+        mkdir($target, 0777, true);
+        file_put_contents($target . '/opencalendar.db', 'active');
+        file_put_contents($data . '/opencalendar.db', 'legacy');
+        file_put_contents($data . '/opencalendar.db-wal', 'legacy-wal');
+
+        (new RuntimeDataMigrator($this->root . '/plugin', $this->root . '/user-data'))
+            ->migrate(['storage' => ['path' => 'data/opencalendar.db']]);
+
+        self::assertStringEqualsFile($target . '/opencalendar.db', 'active');
+        self::assertFileDoesNotExist($target . '/opencalendar.db-wal');
+        $backups = glob($target . '/opencalendar.db.legacy-plugin-????????????') ?: [];
+        self::assertCount(1, $backups);
+        self::assertStringEqualsFile($backups[0], 'legacy');
+        self::assertStringEqualsFile($backups[0] . '-wal', 'legacy-wal');
+        self::assertFileDoesNotExist($data . '/opencalendar.db-wal');
+    }
+
+    public function testStrayDatabaseKeepsItsWal(): void
+    {
+        $data = $this->root . '/plugin/data';
+        $target = $this->root . '/user-data/opencalendar';
+        mkdir($target, 0777, true);
+        file_put_contents($target . '/opencalendar.db', 'active');
+        file_put_contents($data . '/old.db', 'old');
+        file_put_contents($data . '/old.db-wal', 'old-wal');
+
+        (new RuntimeDataMigrator($this->root . '/plugin', $this->root . '/user-data'))->migrate([]);
+
+        self::assertStringEqualsFile($target . '/files/old.db', 'old');
+        self::assertStringEqualsFile($target . '/files/old.db-wal', 'old-wal');
+    }
+
+    public function testCollidingLocalFileIsKeptAndSourceFollowsIt(): void
+    {
+        $data = $this->root . '/plugin/data';
+        $target = $this->root . '/user-data/opencalendar';
+        mkdir($target, 0777, true);
+        file_put_contents($target . '/foo.ics', 'existing');
+        file_put_contents($data . '/foo.ics', 'legacy');
+        file_put_contents($target . '/same.ics', 'same');
+        file_put_contents($data . '/same.ics', 'same');
+
+        $result = (new RuntimeDataMigrator($this->root . '/plugin', $this->root . '/user-data'))->migrate([
+            'sources' => [
+                ['name' => 'Legacy', 'type' => 'local', 'url' => 'data/foo.ics'],
+                ['name' => 'Current', 'type' => 'local', 'url' => 'foo.ics'],
+                ['name' => 'Same', 'type' => 'local', 'url' => 'data/same.ics'],
+            ],
+        ]);
+
+        $urls = array_column($result['config']['sources'], 'url');
+        self::assertMatchesRegularExpression('/^foo\.legacy-plugin-[0-9a-f]{12}\.ics$/', $urls[0]);
+        self::assertStringEqualsFile($target . '/' . $urls[0], 'legacy');
+        self::assertSame(['foo.ics', 'same.ics'], [$urls[1], $urls[2]]);
+        self::assertStringEqualsFile($target . '/foo.ics', 'existing');
+        self::assertFileDoesNotExist($data . '/foo.ics');
+    }
+
     private function removeTree(string $path): void
     {
         if (!is_dir($path)) {

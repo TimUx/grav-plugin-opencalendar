@@ -121,6 +121,7 @@ final class LocalSource extends AbstractSource
 
         $relative = ltrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path), "/\\");
         $lastError = 'Local calendar file not readable: ' . $path;
+        $firstCandidate = null;
 
         foreach ($this->allowedBases as $base) {
             try {
@@ -146,10 +147,18 @@ final class LocalSource extends AbstractSource
                 $resolved = $realParent . DIRECTORY_SEPARATOR . basename($candidate);
                 $this->assertWithinBases($resolved);
 
-                return $resolved;
+                if (is_file($resolved) && is_readable($resolved)) {
+                    return $resolved;
+                }
+                // Absent here: a later base may still provide the file.
+                $firstCandidate ??= $resolved;
             } catch (\Throwable $e) {
                 $lastError = $e->getMessage();
             }
+        }
+
+        if ($firstCandidate !== null) {
+            return $firstCandidate;
         }
 
         throw new \RuntimeException($lastError);

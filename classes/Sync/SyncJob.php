@@ -39,17 +39,20 @@ final class SyncJob
         $calendar = $this->calendars->upsertFromConfig($config);
 
         if (!$config->enabled) {
-            return new SyncResult(
+            $result = new SyncResult(
                 sourceKey: $config->key,
                 status: SyncStatus::Skipped,
                 durationMs: $this->elapsedMs($started),
                 error: 'Source disabled',
                 skippedParse: true,
             );
+            $this->dispatchSourceCompleted($result, $config, $calendar);
+
+            return $result;
         }
 
         if (!$force && !$this->isDue($config, $calendar->lastSyncAt)) {
-            return new SyncResult(
+            $result = new SyncResult(
                 sourceKey: $config->key,
                 status: SyncStatus::Skipped,
                 durationMs: $this->elapsedMs($started),
@@ -58,6 +61,9 @@ final class SyncJob
                 contentHash: $calendar->contentHash,
                 skippedParse: true,
             );
+            $this->dispatchSourceCompleted($result, $config, $calendar);
+
+            return $result;
         }
 
         try {
@@ -104,7 +110,7 @@ final class SyncJob
                     'Not modified'
                 );
 
-                return new SyncResult(
+                $result = new SyncResult(
                     sourceKey: $config->key,
                     status: SyncStatus::Skipped,
                     durationMs: $duration,
@@ -114,6 +120,9 @@ final class SyncJob
                     contentHash: $fetch->contentHash !== '' ? $fetch->contentHash : $calendar->contentHash,
                     skippedParse: true,
                 );
+                $this->dispatchSourceCompleted($result, $config, $calendar);
+
+                return $result;
             }
 
             $parsed = $adapter->parse($fetch->body, $config, (int) $calendar->id);

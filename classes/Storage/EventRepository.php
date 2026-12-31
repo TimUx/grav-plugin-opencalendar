@@ -402,6 +402,11 @@ final class EventRepository
             $parts[] = '(' . implode(' OR ', $catParts) . ')';
         }
 
+        if ($query->requiredCategory !== null && $query->requiredCategory !== '') {
+            $parts[] = "e.categories_json LIKE :required_category ESCAPE '\\'";
+            $params['required_category'] = '%"' . $this->escapeLike($query->requiredCategory) . '"%';
+        }
+
         if ($query->search !== null && $query->search !== '') {
             $parts[] = 'e.id IN (
                 SELECT rowid FROM events_fts WHERE events_fts MATCH :fts_query

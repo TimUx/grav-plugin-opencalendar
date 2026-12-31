@@ -82,6 +82,36 @@ final class SourceConfig
         return SyncInterval::fromConfig($this->refresh)->toSeconds();
     }
 
+    /**
+     * Unique key per configured source row; blank Admin placeholder rows get none.
+     *
+     * @param array<int|string, mixed> $rows
+     * @return array<int|string, string> Keys indexed like $rows
+     */
+    public static function assignKeys(array $rows): array
+    {
+        $keys = [];
+        $used = [];
+
+        foreach ($rows as $index => $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            if (trim((string) ($row['name'] ?? '')) === '' && trim((string) ($row['url'] ?? '')) === '') {
+                continue;
+            }
+
+            $key = self::fromArray($row)->key;
+            while (isset($used[$key])) {
+                $key .= '-' . $index;
+            }
+            $used[$key] = true;
+            $keys[$index] = $key;
+        }
+
+        return $keys;
+    }
+
     public static function slugify(string $value): string
     {
         $slug = strtolower(trim($value));

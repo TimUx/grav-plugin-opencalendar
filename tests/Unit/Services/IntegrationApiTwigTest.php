@@ -252,6 +252,16 @@ ICS;
         self::assertStringContainsString('"group_by":"none"', $noGroup);
         self::assertStringNotContainsString('oc-list__group', $noGroup);
 
+        // A request category narrows the configured categories instead of widening them.
+        $narrowed = $twig->render(['view' => 'list', 'categories' => 'Work', 'category' => 'Meetings']);
+        self::assertStringContainsString('Team Meeting', $narrowed);
+        self::assertStringNotContainsString('Daily Standup', $narrowed);
+        $outside = $twig->render(['view' => 'list', 'categories' => 'Work', 'category' => 'Holiday']);
+        self::assertStringNotContainsString('Company Holiday', $outside);
+        self::assertStringNotContainsString('Team Meeting', $outside);
+        $onlyRequest = $twig->render(['view' => 'list', 'category' => 'Holiday']);
+        self::assertStringContainsString('Company Holiday', $onlyRequest);
+
         $query = EventQuery::fromRequest([
             'from' => (new \DateTimeImmutable('today'))->format('Y-m-d'),
             'to' => (new \DateTimeImmutable('+30 days'))->format('Y-m-d'),

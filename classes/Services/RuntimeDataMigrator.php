@@ -101,29 +101,21 @@ final class RuntimeDataMigrator
                         }
                     } else {
                         $relative = $this->relativeFrom($pluginData, $file);
-                        $dest = $targetRoot . '/files/' . $relative;
-                        if ($this->moveFile($file, $dest)) {
-                            $moved[] = $file . ' => ' . $dest;
-                        }
-                        foreach (self::DB_SUFFIXES as $suffix) {
-                            if ($suffix === '') {
-                                continue;
-                            }
-                            $sidecar = $file . $suffix;
-                            if (is_file($sidecar)) {
-                                @unlink($sidecar);
-                            }
+                        foreach ($this->moveSqliteFamily($file, $targetRoot . '/files/' . $relative) as $path) {
+                            $moved[] = $path;
                         }
                     }
                     continue;
                 }
 
                 $relative = $this->relativeFrom($pluginData, $file);
-                $dest = $targetRoot . '/' . $relative;
-                if ($this->moveFile($file, $dest)) {
-                    $moved[] = $file . ' => ' . $dest;
+                $dest = $this->moveFile($file, $targetRoot . '/' . $relative);
+                if ($dest !== null) {
+                    if (!is_file($file)) {
+                        $moved[] = $file . ' => ' . $dest;
+                    }
                     $oldUrl = 'data/' . str_replace('\\', '/', $relative);
-                    $newUrl = str_replace('\\', '/', $relative);
+                    $newUrl = $this->relativeFrom($targetRoot, $dest);
                     $urlMap[$oldUrl] = $newUrl;
                     $urlMap[str_replace('\\', '/', $file)] = $newUrl;
                     $real = realpath($dest);
@@ -202,7 +194,7 @@ final class RuntimeDataMigrator
     public function isPathInsidePlugin(string $path): bool
     {
         $path = trim($path);
-        if ($path === '') {
+        if ($path === '' || str_starts_with($path, 'user-data://')) {
             return false;
         }
 
@@ -357,31 +349,36 @@ final class RuntimeDataMigrator
     }
 
     /**
+     * Moves a database together with its sidecars. When the destination database already exists
+     * it is kept, and the whole legacy family goes to a backup name so WAL files never get mixed.
+     *
      * @return list<string>
      */
     private function moveSqliteFamily(string $sourceDb, string $destDb): array
     {
-        $moved = [];
+        if (is_file($destDb)) {
+            if (realpath($sourceDb) === realpath($destDb)) {
+                return [];
+            }
+            $destDb .= '.legacy-plugin-' . $this->contentTag($sourceDb, $sourceDb . '-wal');
+        }
+
         $this->ensureDirectory(dirname($destDb));
 
+        if (!is_file($destDb)) {
+            // Sidecars without their database are useless, but must not attach to the incoming one.
+            foreach (self::DB_SUFFIXES as $suffix) {
+                if ($suffix !== '' && is_file($destDb . $suffix)) {
+                    @rename($destDb . $suffix, $destDb . $suffix . '.orphan');
+                }
+            }
+        }
+
+        $moved = [];
         foreach (self::DB_SUFFIXES as $suffix) {
             $src = $sourceDb . $suffix;
-            if (!is_file($src)) {
-                continue;
-            }
-            $dest = $destDb . $suffix;
-            if (is_file($dest) && realpath($src) === realpath($dest)) {
-                continue;
-            }
-            if (is_file($dest) && $suffix === '') {
-                // Keep existing user-data DB; drop legacy copy after backup name.
-                $backup = $dest . '.legacy-plugin-' . gmdate('YmdHis');
-                if (@rename($src, $backup) || (@copy($src, $backup) && @unlink($src))) {
-                    $moved[] = $src . ' => ' . $backup;
-                }
-                continue;
-            }
-            if ($this->moveFile($src, $dest)) {
+            $dest = $this->moveFile($src, $destDb . $suffix);
+            if ($dest !== null && !is_file($src)) {
                 $moved[] = $src . ' => ' . $dest;
             }
         }
@@ -389,28 +386,46 @@ final class RuntimeDataMigrator
         return $moved;
     }
 
-    private function moveFile(string $source, string $destination): bool
+    /**
+     * Never overwrites or discards differing content: on collision the file gets a tagged name.
+     *
+     * @return string|null Path that now holds the content, or null when nothing was moved
+     */
+    private function moveFile(string $source, string $destination): ?string
     {
         if (!is_file($source)) {
-            return false;
+            return null;
         }
 
         if (is_file($destination)) {
             $srcReal = realpath($source);
-            $dstReal = realpath($destination);
-            if ($srcReal !== false && $srcReal === $dstReal) {
-                return false;
+            if ($srcReal !== false && $srcReal === realpath($destination)) {
+                return null;
             }
-            // Prefer keeping the destination; remove the plugin copy.
-            return @unlink($source);
+
+            if (hash_file('sha256', $source) !== hash_file('sha256', $destination)) {
+                // Keep the extension: local sources derive their format from it.
+                $extension = pathinfo($destination, PATHINFO_EXTENSION);
+                $suffix = $extension !== '' ? '.' . $extension : '';
+                $destination = substr($destination, 0, strlen($destination) - strlen($suffix))
+                    . '.legacy-plugin-' . $this->contentTag($source) . $suffix;
+            }
+
+            if (is_file($destination)) {
+                @unlink($source);
+
+                return $destination;
+            }
         }
 
         $this->ensureDirectory(dirname($destination));
         if (@rename($source, $destination)) {
-            return true;
+            return $destination;
         }
-        if (@copy($source, $destination) && @unlink($source)) {
-            return true;
+
+        $copied = @copy($source, $destination);
+        if ($copied && @unlink($source)) {
+            return $destination;
         }
 
         $this->logger->warning('OpenCalendar could not move runtime file out of the plugin directory.', [
@@ -418,7 +433,20 @@ final class RuntimeDataMigrator
             'destination' => $destination,
         ]);
 
-        return false;
+        return $copied ? $destination : null;
+    }
+
+    /**
+     * Content-based, so a source that cannot be removed does not pile up copies on every boot.
+     */
+    private function contentTag(string ...$files): string
+    {
+        $hashes = '';
+        foreach ($files as $file) {
+            $hashes .= is_file($file) ? hash_file('sha256', $file) : '-';
+        }
+
+        return substr(hash('sha256', $hashes), 0, 12);
     }
 
     private function ensureDirectory(string $directory): void

@@ -91,11 +91,12 @@ final class WebhookController
             }
 
             $results = $service->synchronize($sources, true);
+            $failed = array_filter($results, static fn ($r): bool => $r->status === SyncStatus::Error) !== [];
 
             return [
-                'status' => 200,
+                'status' => $failed ? 500 : 200,
                 'body' => [
-                    'ok' => true,
+                    'ok' => !$failed,
                     'results' => array_map(static fn ($r) => $r->toArray(), $results),
                 ],
                 'headers' => $headers,
