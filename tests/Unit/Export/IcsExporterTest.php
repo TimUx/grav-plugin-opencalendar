@@ -105,13 +105,34 @@ final class IcsExporterTest extends TestCase
         self::assertSame(1, substr_count($ics, 'BEGIN:VEVENT'));
     }
 
-    private function event(int $id, string $uid, string $title, string $calendarKey): Event
+    public function testExceptionFromOtherSourceSharesUidWithRetainedMaster(): void
     {
+        $rid = '2026-08-11T17:00:00+00:00';
+        $ics = (new IcsExporter())->export([
+            // Rescheduled before the master, so it also sorts first.
+            $this->event(3, 'series', 'Drill moved', 'city', $rid, '2026-08-03T17:00:00+00:00'),
+            $this->event(1, 'series', 'Drill', 'fire'),
+            $this->event(2, 'series', 'Drill', 'city'),
+        ]);
+
+        self::assertSame(2, substr_count($ics, 'BEGIN:VEVENT'));
+        self::assertSame(2, substr_count($ics, 'UID:fire:series'));
+        self::assertStringContainsString('SUMMARY:Drill moved', $ics);
+    }
+
+    private function event(
+        int $id,
+        string $uid,
+        string $title,
+        string $calendarKey,
+        ?string $recurrenceId = null,
+        string $start = '2026-08-04T17:00:00+00:00',
+    ): Event {
         return new Event(
             id: $id,
             calendarId: $id,
             uid: $uid,
-            recurrenceId: null,
+            recurrenceId: $recurrenceId,
             title: $title,
             description: null,
             location: null,
@@ -121,8 +142,8 @@ final class IcsExporterTest extends TestCase
             categories: [],
             color: null,
             attachments: [],
-            startAt: new \DateTimeImmutable('2026-08-04T17:00:00+00:00'),
-            endAt: new \DateTimeImmutable('2026-08-04T18:00:00+00:00'),
+            startAt: new \DateTimeImmutable($start),
+            endAt: (new \DateTimeImmutable($start))->modify('+1 hour'),
             allDay: false,
             timezone: 'UTC',
             isRecurring: false,

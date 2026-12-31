@@ -44,37 +44,72 @@ final class IcsExporter
         $refresh['VALUE'] = 'DURATION';
         $vcalendar->add('X-PUBLISHED-TTL', $duration);
 
+        $events = array_values(array_filter($events, static fn (Event $event): bool => $event->deletedAt === null));
+        $uids = $this->exportUids($events);
+
         $seen = [];
-        foreach ($events as $event) {
-            if ($event->deletedAt !== null) {
+        foreach ($events as $index => $event) {
+            $component = $uids[$index] . "\0" . ($event->recurrenceId ?? '');
+            if (isset($seen[$component])) {
                 continue;
             }
+            $seen[$component] = true;
 
-            // Collapse the same event delivered by several sources, but keep distinct
-            // events that merely share a UID (e.g. JSON feeds using plain numeric ids).
-            $dedupeKey = serialize([
-                $event->uid,
-                $event->recurrenceId ?? '',
-                $event->startAt->getTimestamp(),
-                $event->endAt?->getTimestamp(),
-                $event->title,
-            ]);
-            if (isset($seen[$dedupeKey])) {
-                continue;
-            }
-            $seen[$dedupeKey] = true;
-
-            $this->addEvent($vcalendar, $event);
+            $this->addEvent($vcalendar, $event, $uids[$index]);
         }
 
         return $vcalendar->serialize();
     }
 
     /**
+     * Collapses the same event delivered by several sources onto one UID, while distinct events
+     * that merely share a UID (e.g. JSON feeds using plain numeric ids) stay apart.
+     *
+     * The whole series is mapped, so an exception from one source still overrides the master
+     * that was kept from another.
+     *
+     * @param list<Event> $events
+     * @return list<string> Exported UID per event
+     */
+    private function exportUids(array $events): array
+    {
+        $uids = array_map($this->scopedUid(...), $events);
+        $merged = [];
+        $resolve = static function (string $uid) use (&$merged): string {
+            /** @var array<string, string> $merged */
+            while (isset($merged[$uid])) {
+                $uid = $merged[$uid];
+            }
+
+            return $uid;
+        };
+
+        $first = [];
+        foreach ($events as $index => $event) {
+            $identity = serialize([
+                $event->uid,
+                $event->recurrenceId ?? '',
+                $event->startAt->getTimestamp(),
+                $event->endAt?->getTimestamp(),
+                $event->title,
+            ]);
+            $first[$identity] ??= $uids[$index];
+
+            $keep = $resolve($first[$identity]);
+            $drop = $resolve($uids[$index]);
+            if ($keep !== $drop) {
+                $merged[$drop] = $keep;
+            }
+        }
+
+        return array_map($resolve, $uids);
+    }
+
+    /**
      * UIDs are only unique per source in storage, while subscribers treat them as unique per feed.
      * Source keys are slugs, so ":" cannot occur in the prefix.
      */
-    private function exportUid(Event $event): string
+    private function scopedUid(Event $event): string
     {
         $uid = $event->uid !== '' ? $event->uid : 'opencalendar-' . ($event->id ?? uniqid('', true));
 
@@ -86,10 +121,10 @@ final class IcsExporter
     /**
      * @param VCalendar&iterable<int, Node> $vcalendar
      */
-    private function addEvent(VCalendar $vcalendar, Event $event): void
+    private function addEvent(VCalendar $vcalendar, Event $event, string $uid): void
     {
         $props = [
-            'UID' => $this->exportUid($event),
+            'UID' => $uid,
             'SUMMARY' => $event->title,
             'DTSTAMP' => new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
         ];
