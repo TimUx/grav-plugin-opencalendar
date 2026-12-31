@@ -13,10 +13,14 @@ use PHPUnit\Framework\TestCase;
 final class WebhookControllerTest extends TestCase
 {
     private string $dbPath;
+    private string $userData;
 
     protected function setUp(): void
     {
         $this->dbPath = sys_get_temp_dir() . '/opencalendar-webhook-' . uniqid('', true) . '.db';
+        $this->userData = sys_get_temp_dir() . '/opencalendar-webhook-' . uniqid('', true);
+        mkdir($this->userData . '/opencalendar', 0777, true);
+        copy(dirname(__DIR__, 2) . '/Fixtures/sample.ics', $this->userData . '/opencalendar/sample.ics');
     }
 
     protected function tearDown(): void
@@ -26,6 +30,9 @@ final class WebhookControllerTest extends TestCase
                 unlink($file);
             }
         }
+        unlink($this->userData . '/opencalendar/sample.ics');
+        rmdir($this->userData . '/opencalendar');
+        rmdir($this->userData);
     }
 
     public function testRejectsMissingSecretAndBadToken(): void
@@ -66,7 +73,25 @@ final class WebhookControllerTest extends TestCase
         self::assertNotEmpty($response['body']['results'] ?? []);
     }
 
-    private function container(): Container
+    public function testFullSyncReportsFailureWhenAnySourceFails(): void
+    {
+        $controller = new WebhookController($this->container([
+            ['name' => 'Broken', 'enabled' => true, 'type' => 'local', 'url' => 'missing.ics', 'refresh' => '15'],
+        ]), [
+            'enabled' => true,
+            'secret' => 's3cret',
+        ]);
+
+        $response = $controller->handle('POST', [], null, 's3cret');
+        self::assertSame(500, $response['status']);
+        self::assertFalse($response['body']['ok']);
+        self::assertSame(['success', 'error'], array_column($response['body']['results'], 'status'));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $extraSources
+     */
+    private function container(array $extraSources = []): Container
     {
         $http = new class implements HttpClientInterface {
             public function get(
@@ -110,10 +135,11 @@ final class WebhookControllerTest extends TestCase
                         'name' => 'Webhook Fixture',
                         'enabled' => true,
                         'type' => 'local',
-                        'url' => 'tests/Fixtures/sample.ics',
+                        'url' => 'sample.ics',
                         'refresh' => '15',
                         'color' => '#123456',
                     ],
+                    ...$extraSources,
                 ],
                 'advanced' => [
                     'import' => [
@@ -124,6 +150,7 @@ final class WebhookControllerTest extends TestCase
             ],
             pluginPath: $pluginPath,
             httpClient: $http,
+            userDataPath: $this->userData,
         );
     }
 }

@@ -107,6 +107,8 @@ Wenn die JSON-API aktiviert ist, ist derselbe Feed auch unter `{api.route}/expor
 
 Exportierte Felder umfassen UID, SUMMARY, DESCRIPTION, LOCATION, URL, STATUS, CATEGORIES, DTSTART/DTEND (UTC oder VALUE=DATE für ganztägig), `REFRESH-INTERVAL` und optionale X-OPENCALENDAR-SOURCE-Metadaten.
 
+Der exportierten `UID` wird der Quellschlüssel vorangestellt (`team:abc@example.com`), weil verschiedene Quellen dieselbe UID für unterschiedliche Ereignisse verwenden können.
+
 ## Verwandte Dokumentation
 
 - [Sources.md](Sources.md)

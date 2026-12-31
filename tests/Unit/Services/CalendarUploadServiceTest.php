@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Grav\Plugin\OpenCalendar\Tests\Unit\Services;
 
+use Grav\Plugin\OpenCalendar\Dto\SourceConfig;
 use Grav\Plugin\OpenCalendar\Services\CalendarUploadService;
 use Grav\Plugin\OpenCalendar\Services\PluginSourcesWriter;
 use PHPUnit\Framework\TestCase;
@@ -132,5 +133,36 @@ final class CalendarUploadServiceTest extends TestCase
         self::assertFalse($second['created']);
         self::assertCount(1, $second['sources']);
         self::assertSame('uploads/b.ics', $second['sources'][0]['url']);
+    }
+
+    public function testSourcesWriterKeepsDistinctNamesWithCollidingSlugs(): void
+    {
+        $upsert = static fn (array $sources, string $name, string $url): array => PluginSourcesWriter::mergeByName(
+            $sources,
+            ['name' => $name, 'type' => 'local', 'url' => $url]
+        );
+        $first = $upsert([], 'A B', 'uploads/a.ics');
+        $second = $upsert($first['sources'], 'A-B', 'uploads/b.ics');
+        $again = $upsert($second['sources'], 'a-b', 'uploads/c.ics');
+
+        self::assertSame('a-b', $first['key']);
+        self::assertTrue($second['created']);
+        self::assertFalse($again['created']);
+        self::assertSame($second['key'], $again['key']);
+        self::assertSame(['uploads/a.ics', 'uploads/c.ics'], array_column($again['sources'], 'url'));
+        self::assertSame(['a-b', $second['key']], array_values(SourceConfig::assignKeys($again['sources'])));
+    }
+
+    public function testAssignKeysAreUniqueAndSkipBlankRows(): void
+    {
+        self::assertSame(
+            [0 => 'a-b', 2 => 'a-b-3', 3 => 'a-b-3-3'],
+            SourceConfig::assignKeys([
+                ['name' => 'A B'],
+                ['name' => '', 'url' => ''],
+                ['name' => 'A B 3'],
+                ['name' => 'A-B'],
+            ])
+        );
     }
 }

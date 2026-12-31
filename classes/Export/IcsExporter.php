@@ -50,7 +50,15 @@ final class IcsExporter
                 continue;
             }
 
-            $dedupeKey = $event->uid . '|' . ($event->recurrenceId ?? '') . '|' . $event->startAt->format('c');
+            // Collapse the same event delivered by several sources, but keep distinct
+            // events that merely share a UID (e.g. JSON feeds using plain numeric ids).
+            $dedupeKey = serialize([
+                $event->uid,
+                $event->recurrenceId ?? '',
+                $event->startAt->getTimestamp(),
+                $event->endAt?->getTimestamp(),
+                $event->title,
+            ]);
             if (isset($seen[$dedupeKey])) {
                 continue;
             }
@@ -63,12 +71,25 @@ final class IcsExporter
     }
 
     /**
+     * UIDs are only unique per source in storage, while subscribers treat them as unique per feed.
+     * Source keys are slugs, so ":" cannot occur in the prefix.
+     */
+    private function exportUid(Event $event): string
+    {
+        $uid = $event->uid !== '' ? $event->uid : 'opencalendar-' . ($event->id ?? uniqid('', true));
+
+        return $event->calendarKey !== null && $event->calendarKey !== ''
+            ? $event->calendarKey . ':' . $uid
+            : $uid;
+    }
+
+    /**
      * @param VCalendar&iterable<int, Node> $vcalendar
      */
     private function addEvent(VCalendar $vcalendar, Event $event): void
     {
         $props = [
-            'UID' => $event->uid !== '' ? $event->uid : 'opencalendar-' . ($event->id ?? uniqid('', true)),
+            'UID' => $this->exportUid($event),
             'SUMMARY' => $event->title,
             'DTSTAMP' => new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
         ];

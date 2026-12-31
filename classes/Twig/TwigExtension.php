@@ -184,7 +184,7 @@ class TwigExtension extends AbstractExtension
             );
         }
 
-        $categoriesFilter = $this->resolveCategoryFilter($options, $requestFilters);
+        $categoriesFilter = $this->resolveCategoryFilter($options);
 
         $calendarKeys = array_values(array_filter($calendarKeys, static fn (string $k): bool => $k !== ''));
         $sort = (string) ($options['sort'] ?? $this->config['display']['list']['sort'] ?? 'asc');
@@ -214,6 +214,7 @@ class TwigExtension extends AbstractExtension
             offset: $fetchOffset,
             futureOnly: $futureOnly,
             includeExpired: $includeExpired,
+            requiredCategory: $requestFilters['category'] !== '' ? $requestFilters['category'] : null,
         );
 
         $result = $this->calendarService->queryEvents($query);
@@ -847,10 +848,9 @@ HTML;
 
     /**
      * @param array<string, mixed> $options
-     * @param array{source: string, category: string, q: string} $requestFilters
      * @return list<string>
      */
-    private function resolveCategoryFilter(array $options, array $requestFilters): array
+    private function resolveCategoryFilter(array $options): array
     {
         $categories = [];
         if (isset($options['categories']) && $options['categories'] !== '') {
@@ -869,10 +869,6 @@ HTML;
                     }
                 }
             }
-        }
-
-        if ($requestFilters['category'] !== '') {
-            $categories[] = $requestFilters['category'];
         }
 
         return array_values(array_unique($categories));

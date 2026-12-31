@@ -107,6 +107,8 @@ When the JSON API is enabled, the same feed is also available at `{api.route}/ex
 
 Exported fields include UID, SUMMARY, DESCRIPTION, LOCATION, URL, STATUS, CATEGORIES, DTSTART/DTEND (UTC or VALUE=DATE for all-day), `REFRESH-INTERVAL`, and optional X-OPENCALENDAR-SOURCE metadata.
 
+The exported `UID` is prefixed with the source key (`team:abc@example.com`), because different sources may use the same UID for different events.
+
 ## Related documentation
 
 - [Sources.md](Sources.md)

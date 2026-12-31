@@ -11,7 +11,8 @@ final class EventQuery
 {
     /**
      * @param list<string> $calendarKeys
-     * @param list<string> $categories
+     * @param list<string> $categories Matches events having any of these categories
+     * @param string|null $requiredCategory Additionally narrows to events having this category
      */
     public function __construct(
         public readonly ?\DateTimeImmutable $from = null,
@@ -27,6 +28,7 @@ final class EventQuery
         public readonly bool $includeExpired = true,
         public readonly ?int $month = null,
         public readonly ?int $year = null,
+        public readonly ?string $requiredCategory = null,
     ) {
     }
 

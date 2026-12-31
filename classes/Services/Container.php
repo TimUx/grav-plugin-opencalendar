@@ -231,24 +231,9 @@ final class Container
         }
 
         $configs = [];
-        $usedKeys = [];
 
-        foreach ($rows as $index => $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-
-            // Skip completely empty list placeholders from Admin.
-            if (trim((string) ($row['name'] ?? '')) === '' && trim((string) ($row['url'] ?? '')) === '') {
-                continue;
-            }
-
-            $base = SourceConfig::fromArray($row);
-            $key = $base->key;
-            if (isset($usedKeys[$key])) {
-                $key .= '-' . $index;
-            }
-            $usedKeys[$key] = true;
+        foreach (SourceConfig::assignKeys($rows) as $index => $key) {
+            $base = SourceConfig::fromArray(ConfigNormalizer::toArray($rows[$index] ?? null));
 
             $configs[] = new SourceConfig(
                 key: $key,
@@ -321,32 +306,17 @@ final class Container
                 if ($result['sources_rewritten'] > 0 && $hasSources) {
                     // Prefer rewritten source URLs from the migrated in-memory config when keys match.
                     $rewrittenByKey = [];
-                    foreach ($this->config['sources'] as $row) {
-                        if (!is_array($row)) {
-                            continue;
-                        }
-                        $name = trim((string) ($row['name'] ?? ''));
-                        if ($name === '') {
-                            continue;
-                        }
-                        $rewrittenByKey[SourceConfig::slugify($name)] = $row;
+                    foreach (SourceConfig::assignKeys($this->config['sources']) as $index => $key) {
+                        $rewrittenByKey[$key] = $this->config['sources'][$index];
                     }
 
                     $sources = ConfigNormalizer::toArray($fileConfig['sources'] ?? []);
-                    foreach ($sources as $index => $row) {
-                        if (!is_array($row)) {
-                            continue;
-                        }
-                        $name = trim((string) ($row['name'] ?? ''));
-                        if ($name === '') {
-                            continue;
-                        }
-                        $key = SourceConfig::slugify($name);
+                    foreach (SourceConfig::assignKeys($sources) as $index => $key) {
                         if (!isset($rewrittenByKey[$key])) {
                             continue;
                         }
                         $newUrl = trim((string) ($rewrittenByKey[$key]['url'] ?? ''));
-                        if ($newUrl !== '' && $newUrl !== trim((string) ($row['url'] ?? ''))) {
+                        if ($newUrl !== '' && $newUrl !== trim((string) ($sources[$index]['url'] ?? ''))) {
                             $sources[$index]['url'] = $newUrl;
                         }
                     }

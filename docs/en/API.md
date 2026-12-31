@@ -113,6 +113,8 @@ X-OpenCalendar-Token: change-me
 
 Optional: `?source=my-calendar` or JSON body `{"source":"my-calendar"}` to sync one source. Accepts `Authorization: Bearer …` or `?token=` as well.
 
+Responds with HTTP 200 and `"ok": true` when every source synced or was skipped. If at least one source fails, the response is HTTP 500 with `"ok": false`; `results` lists the outcome per source.
+
 ## Rate limiting
 
 When `api.rate_limit.enabled` is `true`:

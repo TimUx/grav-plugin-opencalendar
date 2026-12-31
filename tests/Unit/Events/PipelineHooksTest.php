@@ -169,4 +169,58 @@ final class PipelineHooksTest extends TestCase
         self::assertContains(PipelineEvents::SYNC_SOURCE_COMPLETED, $names);
         self::assertContains(PipelineEvents::SYNC_COMPLETED, $names);
     }
+
+    public function testSkippedSyncsDispatchSourceCompleted(): void
+    {
+        $dispatcher = new class implements EventDispatcherInterface {
+            /** @var list<array<string, mixed>> */
+            public array $completed = [];
+
+            public function dispatch(string $eventName, array $arguments = []): object
+            {
+                if ($eventName === PipelineEvents::SYNC_SOURCE_COMPLETED) {
+                    $this->completed[] = $arguments;
+                }
+
+                return new \ArrayObject($arguments);
+            }
+        };
+
+        $db = new Database($this->dbPath, true);
+        (new Migrator($db, dirname(__DIR__, 3) . '/classes/Storage/Migrations'))->migrate();
+        $job = new SyncJob(
+            SourceFactory::createDefault(
+                http: $this->createStub(HttpClientInterface::class),
+                importOptions: ['expand_recurring' => false],
+                defaultTimezone: 'UTC',
+                localBasePath: dirname(__DIR__, 3),
+            ),
+            new CalendarRepository($db),
+            new EventRepository($db),
+            dispatcher: $dispatcher,
+        );
+        $source = static fn (bool $enabled): SourceConfig => new SourceConfig(
+            key: 'hooks',
+            name: 'Hooks',
+            enabled: $enabled,
+            type: SourceType::Local,
+            url: 'tests/Fixtures/sample.ics',
+            refresh: '15',
+            color: null,
+            description: null,
+        );
+
+        $results = [
+            $job->run($source(true), true),
+            $job->run($source(true)),        // not due yet
+            $job->run($source(true), true),  // unchanged content
+            $job->run($source(false), true), // disabled
+        ];
+
+        self::assertSame(
+            ['success', 'skipped', 'skipped', 'skipped'],
+            array_map(static fn ($result): string => $result->status->value, $results)
+        );
+        self::assertSame($results, array_column($dispatcher->completed, 'result'));
+    }
 }

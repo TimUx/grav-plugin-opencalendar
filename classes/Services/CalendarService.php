@@ -48,6 +48,7 @@ final class CalendarService
             $query->includeExpired,
             $query->month,
             $query->year,
+            $query->requiredCategory,
         ]));
 
         /** @var PaginatedResult<Event>|null $cached */
