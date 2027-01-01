@@ -397,14 +397,14 @@ final class EventRepository
             foreach ($query->categories as $i => $category) {
                 $name = 'cat' . $i;
                 $catParts[] = 'e.categories_json LIKE :' . $name . " ESCAPE '\\'";
-                $params[$name] = '%"' . $this->escapeLike($category) . '"%';
+                $params[$name] = $this->categoryPattern($category);
             }
             $parts[] = '(' . implode(' OR ', $catParts) . ')';
         }
 
         if ($query->requiredCategory !== null && $query->requiredCategory !== '') {
             $parts[] = "e.categories_json LIKE :required_category ESCAPE '\\'";
-            $params['required_category'] = '%"' . $this->escapeLike($query->requiredCategory) . '"%';
+            $params['required_category'] = $this->categoryPattern($query->requiredCategory);
         }
 
         if ($query->search !== null && $query->search !== '') {
@@ -430,6 +430,17 @@ final class EventRepository
         }
 
         return $parts === [] ? '"' . str_replace('"', '', $search) . '"' : implode(' AND ', $parts);
+    }
+
+    /**
+     * LIKE pattern for one category inside categories_json. The name is encoded the same way
+     * as in eventParams(), because JSON stores "Übung" as "\u00dcbung" and "A/B" as "A\/B".
+     */
+    private function categoryPattern(string $category): string
+    {
+        $json = json_encode($category, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        return '%' . $this->escapeLike($json) . '%';
     }
 
     private function escapeLike(string $value): string

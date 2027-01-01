@@ -12,6 +12,7 @@ use Grav\Plugin\OpenCalendar\Storage\CalendarRepository;
 use Grav\Plugin\OpenCalendar\Storage\Database;
 use Grav\Plugin\OpenCalendar\Storage\EventRepository;
 use Grav\Plugin\OpenCalendar\Storage\Migrator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class EventRepositoryTest extends TestCase
@@ -141,5 +142,111 @@ final class EventRepositoryTest extends TestCase
 
         $purged = $this->events->purgeExpired(0);
         self::assertGreaterThanOrEqual(1, $purged);
+    }
+
+    /**
+     * @return iterable<string, array{0: string}>
+     */
+    public static function categoryNames(): iterable
+    {
+        yield 'plain' => ['Training'];
+        yield 'umlaut' => ['Übung'];
+        yield 'sharp s and lower-case umlaut' => ['Großübung'];
+        yield 'slash' => ['A/B'];
+        yield 'space' => ['Open Day'];
+        yield 'umlaut, slash and space' => ['Übung / Prüfung'];
+        yield 'emoji' => ['🚒 Einsatz'];
+        yield 'backslash' => ['A\\B'];
+        yield 'quote' => ['Group "A"'];
+        yield 'LIKE wildcards' => ['100%_ok'];
+    }
+
+    #[DataProvider('categoryNames')]
+    public function testCategoryFilterMatchesExactlyTheNamedCategory(string $category): void
+    {
+        $this->events->syncCalendarEvents($this->calendarId, 'Fire Brigade', [
+            $this->eventWithCategories('match', ['First', $category]),
+            $this->eventWithCategories('longer-name', [$category . 'x']),
+            $this->eventWithCategories('other', ['Other']),
+        ]);
+
+        // The name offered in the filter select has to find the event again.
+        self::assertContains($category, $this->events->distinctCategories());
+
+        $configured = $this->events->search(new EventQuery(categories: [$category]));
+        self::assertSame(['match'], $this->uids($configured->items));
+
+        $fromUrl = $this->events->search(EventQuery::fromRequest(['category' => $category]));
+        self::assertSame(['match'], $this->uids($fromUrl->items));
+
+        $required = $this->events->search(new EventQuery(requiredCategory: $category));
+        self::assertSame(['match'], $this->uids($required->items));
+
+        $narrowed = $this->events->search(new EventQuery(categories: ['First'], requiredCategory: $category));
+        self::assertSame(['match'], $this->uids($narrowed->items));
+    }
+
+    public function testCategoryFilterStaysCaseInsensitiveForAsciiLetters(): void
+    {
+        $this->events->syncCalendarEvents($this->calendarId, 'Fire Brigade', [
+            $this->eventWithCategories('plain', ['Training']),
+            $this->eventWithCategories('umlaut', ['Übung']),
+        ]);
+
+        $plain = $this->events->search(new EventQuery(categories: ['training']));
+        self::assertSame(['plain'], $this->uids($plain->items));
+
+        $umlaut = $this->events->search(new EventQuery(categories: ['ÜBUNG']));
+        self::assertSame(['umlaut'], $this->uids($umlaut->items));
+    }
+
+    public function testCategoryFilterWithInvalidUtf8FindsNothing(): void
+    {
+        $this->events->syncCalendarEvents($this->calendarId, 'Fire Brigade', [
+            $this->eventWithCategories('plain', ['Training']),
+        ]);
+
+        $result = $this->events->search(new EventQuery(requiredCategory: "\xDCbung"));
+        self::assertSame(0, $result->total);
+    }
+
+    /**
+     * @param list<string> $categories
+     */
+    private function eventWithCategories(string $uid, array $categories): Event
+    {
+        $start = new \DateTimeImmutable('2026-07-28T10:00:00+00:00');
+
+        return new Event(
+            id: null,
+            calendarId: $this->calendarId,
+            uid: $uid,
+            recurrenceId: null,
+            title: $uid,
+            description: null,
+            location: null,
+            organizer: null,
+            url: null,
+            status: 'CONFIRMED',
+            categories: $categories,
+            color: null,
+            attachments: [],
+            startAt: $start,
+            endAt: $start->modify('+1 hour'),
+            allDay: false,
+            timezone: 'UTC',
+            isRecurring: false,
+            rrule: null,
+            contentHash: 'hash-' . $uid,
+        );
+    }
+
+    /**
+     * @param array<Event> $events
+     * @return list<string>
+     */
+    private function uids(array $events): array
+    {
+        return array_values(array_map(static fn (Event $event): string => $event->uid, $events));
     }
 }
