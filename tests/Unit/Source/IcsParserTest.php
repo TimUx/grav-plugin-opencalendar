@@ -7,6 +7,7 @@ namespace Grav\Plugin\OpenCalendar\Tests\Unit\Source;
 use Grav\Plugin\OpenCalendar\Dto\SourceConfig;
 use Grav\Plugin\OpenCalendar\Enum\SourceType;
 use Grav\Plugin\OpenCalendar\Source\IcsParser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class IcsParserTest extends TestCase
@@ -158,6 +159,59 @@ ICS;
         $events = $parser->parse($ics, $this->config, 1);
         self::assertCount(1, $events);
         self::assertSame('2026-08-04 19:00', $events[0]->startAt->format('Y-m-d H:i'));
+    }
+
+    #[DataProvider('paddedRecurrenceRules')]
+    public function testExpandsRulesWithPaddedNumbers(string $padded, string $plain): void
+    {
+        $expected = $this->expandedStarts($plain);
+
+        self::assertNotSame([], $expected);
+        self::assertSame($expected, $this->expandedStarts($padded));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function paddedRecurrenceRules(): iterable
+    {
+        yield 'yearly month' => ['FREQ=YEARLY;BYMONTH=06', 'FREQ=YEARLY;BYMONTH=6'];
+        yield 'yearly month and weekday' => [
+            'FREQ=YEARLY;BYMONTH=03;BYDAY=-1SU',
+            'FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+        ];
+        yield 'month list' => ['FREQ=YEARLY;BYMONTH=03,09;BYMONTHDAY=05', 'FREQ=YEARLY;BYMONTH=3,9;BYMONTHDAY=5'];
+        yield 'daily month' => ['FREQ=DAILY;BYMONTH=06', 'FREQ=DAILY;BYMONTH=6'];
+        yield 'daily hour' => ['FREQ=DAILY;BYHOUR=09', 'FREQ=DAILY;BYHOUR=9'];
+        yield 'hour list' => ['FREQ=DAILY;BYHOUR=09,18', 'FREQ=DAILY;BYHOUR=9,18'];
+        yield 'midnight' => ['FREQ=DAILY;BYHOUR=00', 'FREQ=DAILY;BYHOUR=0'];
+        yield 'weekly hour' => ['FREQ=WEEKLY;BYDAY=TU;BYHOUR=09', 'FREQ=WEEKLY;BYDAY=TU;BYHOUR=9'];
+        yield 'plus sign' => ['FREQ=YEARLY;BYMONTH=+6', 'FREQ=YEARLY;BYMONTH=6'];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function expandedStarts(string $rrule): array
+    {
+        $ics = implode("\r\n", [
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'PRODID:-//OpenCalendar//TEST//EN',
+            'BEGIN:VEVENT',
+            'UID:padded@example.com',
+            'DTSTAMP:20240101T000000Z',
+            'DTSTART:20240101T090000Z',
+            'RRULE:' . $rrule,
+            'SUMMARY:Series',
+            'END:VEVENT',
+            'END:VCALENDAR',
+        ]);
+
+        // Two years guarantee several occurrences, whatever today's date is.
+        $events = (new IcsParser('UTC', true, 730))->parse($ics, $this->config, 1);
+
+        return array_map(static fn ($event): string => $event->startAt->format('Y-m-d H:i'), $events);
     }
 
     public function testRejectsInvalidPayload(): void
