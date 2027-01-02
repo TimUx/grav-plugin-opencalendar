@@ -10,6 +10,7 @@ use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\Component\VEvent;
 use Sabre\VObject\Node;
 use Sabre\VObject\Property;
+use Sabre\VObject\Property\ICalendar\Recur;
 use Sabre\VObject\Reader;
 
 /**
@@ -69,6 +70,7 @@ final class IcsParser
             $to = $from->modify('+' . max(1, $this->recurringHorizonDays) . ' days');
 
             try {
+                $this->normalizeRecurrenceNumbers($document);
                 $expanded = $document->expand(
                     \DateTime::createFromImmutable($from),
                     \DateTime::createFromImmutable($to)
@@ -221,6 +223,37 @@ final class IcsParser
                 }
 
                 $prop['TZID'] = $tzName;
+            }
+        }
+    }
+
+    /**
+     * RFC 5545 allows leading zeros and plus signs (BYMONTH=06, BYHOUR=09), but vobject 5 compares
+     * these values as exact strings: it would skip the occurrences or search for them endlessly.
+     *
+     * @param VCalendar&iterable<int, Node> $calendar
+     */
+    private function normalizeRecurrenceNumbers(VCalendar $calendar): void
+    {
+        foreach ($calendar->select('VEVENT') as $component) {
+            if (!$component instanceof VEvent) {
+                continue;
+            }
+
+            foreach ($component->select('RRULE') as $rrule) {
+                if (!$rrule instanceof Recur) {
+                    continue;
+                }
+
+                $parts = $rrule->getParts();
+                foreach (['BYMONTH', 'BYHOUR'] as $name) {
+                    if (!isset($parts[$name])) {
+                        continue;
+                    }
+
+                    $parts[$name] = preg_replace('/^\s*\+?0*(\d+)\s*$/', '$1', $parts[$name]);
+                }
+                $rrule->setParts($parts);
             }
         }
     }
