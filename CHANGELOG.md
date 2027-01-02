@@ -1,3 +1,12 @@
+# v1.3.8
+## 01/02/2027
+
+1. [](#improved)
+    * Ships sabre/vobject 5.0.0 (previously 4.6.1), the version the tests run against. The PHP requirement stays at 8.2+
+    * CI checks that the shipped `vendor/` matches `composer.lock`
+2. [](#bugfix)
+    * Recurring events with zero-padded rule values (`BYMONTH=06`, `BYHOUR=09`) expand correctly with sabre/vobject 5
+
 # v1.3.7
 ## 01/02/2027
 
