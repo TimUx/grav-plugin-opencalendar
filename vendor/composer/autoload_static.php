@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit262fe6b76bd8adaaa01ebe6a702ff48c
+class ComposerStaticInit3774f1f9899e28c41c39e67f994145f4
 {
     public static $files = array (
         '383eaff206634a77a1be54e64e6459c7' => __DIR__ . '/..' . '/sabre/uri/lib/functions.php',
@@ -202,9 +202,9 @@ class ComposerStaticInit262fe6b76bd8adaaa01ebe6a702ff48c
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit262fe6b76bd8adaaa01ebe6a702ff48c::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit262fe6b76bd8adaaa01ebe6a702ff48c::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit262fe6b76bd8adaaa01ebe6a702ff48c::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit3774f1f9899e28c41c39e67f994145f4::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit3774f1f9899e28c41c39e67f994145f4::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit3774f1f9899e28c41c39e67f994145f4::$classMap;
 
         }, null, ClassLoader::class);
     }
