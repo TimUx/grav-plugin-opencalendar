@@ -1,3 +1,17 @@
+# v1.3.7
+## 01/02/2027
+
+1. [](#improved)
+    * ICS export: event UIDs now include the source key, so events from different sources no longer collide. UIDs change once; subscribed calendars may briefly show events twice
+    * Full-sync webhook responds with HTTP 500 and `ok: false` when a source fails, instead of reporting success
+    * The source-completed hook also fires for skipped syncs (disabled, not due, not modified)
+    * `?category=` narrows the configured categories instead of widening them
+2. [](#bugfix)
+    * Category filter finds names with umlauts, slashes, and other characters that JSON escapes
+    * Local sources: later base directories are searched when a file is missing in the first one
+    * Calendar uploads no longer overwrite a different source with a similar name
+    * Data migration keeps custom `user-data://` paths, backs up SQLite databases with their WAL files, and preserves local files with colliding names
+
 # v1.3.6
 ## 11/15/2026
 
