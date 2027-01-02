@@ -31,6 +31,13 @@ This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md) ([DE](CODE_O
    composer install
    ```
 
+   When `composer.lock` changes a production package, for example in a Dependabot PR for `sabre/vobject`, update the shipped `vendor/` in the same PR. CI checks this with `.github/scripts/check-vendor.sh`:
+
+   ```bash
+   composer install --no-dev --optimize-autoloader
+   git add -A vendor
+   ```
+
 3. Symlink or copy the plugin into your Grav instance:
 
    ```bash
